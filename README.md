@@ -27,7 +27,20 @@ dialog, then click the folder bar or press Ctrl+G. The menu also offers favorite
 and recent folders. History and automatic switching are opt-in.
 
 To build on Windows, install .NET SDK 10.0.300 and run `./build.ps1` in PowerShell.
-It builds and runs rule/checksum tests, then produces the self-contained
+The current source targets .NET runtime **10.0.15** independently of that SDK.
+The already published v0.5.0 downloads still contain runtime **10.0.8**.
+To validate a new local candidate without overwriting release files, use a new
+absolute direct child of the project's existing `verification` directory:
+
+```powershell
+.\build.ps1 -CandidateRoot "$PWD\verification\K3-runtime-build-10.0.15 Example"
+```
+
+An existing candidate, source/release path, or checksum-mode combination is
+rejected. Candidate app/test publishes, intermediates, logs and manifest stay
+under that directory. The script runs the regressions once on the targeted
+self-contained runtime and checks the runtime/host packs, bundle and notices.
+Without CandidateRoot, it runs the self-contained rule/checksum checks and produces
 `release/win-x64/KlasorGecis.exe`. Building the six-language installer additionally
 requires Inno Setup 6; compile `installer/KlasorGecis.iss` after building the EXE.
 
@@ -68,6 +81,26 @@ The installer uses `%LOCALAPPDATA%\Programs\KlasorGecis`. To uninstall, exit the
 4. Click the folder bar or press **Ctrl+G**. Use the menu to choose another open folder, favorite or recent folder.
 
 Open **Settings** from the tray menu to change the shortcut, favorites and history. If Ctrl+G is registered by another app, choose a different shortcut under **Settings → Shortcut**. Automatic switching and history are off by default. Use **Exit** in the tray menu to close the app. The installer language and application language are selected separately.
+
+### Separate profile and startup (current source)
+
+```powershell
+& .\release\win-x64\KlasorGecis.exe --profile-dir 'D:\Özel Profil\Klasör Geçiş'
+```
+
+The absolute directory holds preferences and local diagnostics. An unwritable
+profile is rejected without switching to another directory or moving existing data.
+Only one instance runs per user session, even with separate profiles.
+
+In the current source, **Start with Windows** preserves this explicit profile;
+the default profile keeps the EXE-only command. Startup remains off by default
+and does not bypass UAC. There is one per-user startup value: enabling it from
+another profile replaces that value. Disabling preserves entries belonging to
+another EXE or profile. Uninstall source recognizes only this installation's
+EXE with its valid optional profile argument.
+
+This source fix has not been distributed. The published v0.5.0 downloads still
+save only the EXE path for startup and do not preserve an explicit profile there.
 
 ### Privacy and local data
 
@@ -154,7 +187,22 @@ Windows x64 ve **.NET SDK 10.0.300** gerekir (`global.json`). Proje klasöründe
 .\build.ps1
 ```
 
-Betik derler, kural/regresyon ve SHA-256 kontrollerini çalıştırır ve .NET çalışma
+Güncel kaynak runtime hedefi **10.0.15**, derleme SDK'sı **10.0.300**'dür.
+Yayımlanmış v0.5.0 indirmeleri hâlâ runtime **10.0.8** içerir. Kaynak değişikliği
+o indirmeleri güncellemez. Release dosyalarını koruyarak yerel aday üretmek için:
+
+```powershell
+.\build.ps1 -CandidateRoot "$PWD\verification\K3-runtime-build-10.0.15 Çınar"
+```
+
+Yeni, tam yol `verification` klasörünün doğrudan altında olmalıdır. Mevcut
+aday veya kaynak/release yolu reddedilir; checksum kipleriyle birleştirilemez.
+App/test yayınları, ara çıktılar, loglar ve aday manifesti burada oluşur.
+Regresyonlar hedef self-contained runtime üzerinde bir kez çalışır; runtime,
+WindowsDesktop, host, gömülü bundle ve bildirimler doğrulanır. Bu yerel aday
+kontrolüdür; GUI, installer ve yayın kabulü değildir.
+
+CandidateRoot verilmezse betik SC kural/regresyon ve SHA-256 kontrollerini çalıştırır ve .NET çalışma
 zamanını içeren taşınabilir `release\win-x64\KlasorGecis.exe` üretir.
 Kaynak klasörünün adı ve konumu sabit değildir. GUI testleri otomatik başlamaz.
 
@@ -211,4 +259,3 @@ Dağıtımlardaki `LICENSE`, `THIRD-PARTY-NOTICES.md` ve `licenses/` dosyaların
 
 GitHub Actions her değişiklikte Windows derlemesini ve mevcut testleri çalıştırır.
 SDK 10.0.300 ve PowerShell 7/5.1 dosya özeti kontrolleri kullanılır; lisansları içeren taşınabilir çıktılar yedi gün saklanır. GUI/kurulum testleri bu akışa dahil değildir.
-

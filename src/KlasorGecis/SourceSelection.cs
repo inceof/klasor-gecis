@@ -7,8 +7,9 @@ internal static class SourceSelection
         Native.GetWindowThreadProcessId(source.WindowHandle, out var pid) != 0 && pid == source.ProcessId;
 
     internal static IReadOnlyList<FolderLocation> Order(IEnumerable<FolderLocation> folders,
-        IReadOnlyDictionary<nint, long> recency, Func<FolderLocation, bool> isLive) =>
-        folders.Where(isLive).OrderByDescending(f => recency.GetValueOrDefault(f.WindowHandle, long.MinValue)).ToArray();
+        IReadOnlyDictionary<nint, (long Order, long ObservedAt)> recency, Func<FolderLocation, bool> isLive) =>
+        folders.Where(isLive).OrderByDescending(f => recency.TryGetValue(f.WindowHandle, out var visit)
+            ? visit.Order : long.MinValue).ToArray();
 
     // A menu choice means this exact folder, never a different tab or an MRU fallback.
     internal static FolderLocation? Resolve(FolderLocation chosen, IEnumerable<FolderLocation> fresh) =>

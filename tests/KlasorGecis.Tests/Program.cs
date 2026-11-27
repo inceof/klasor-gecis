@@ -1,5 +1,22 @@
 using System.Drawing;
+using System.Reflection;
 using KlasorGecis;
+
+string? expectedRuntime = Environment.GetEnvironmentVariable("KLASORGECIS_EXPECT_RUNTIME");
+if (expectedRuntime is not null)
+{
+    string formsVersion = typeof(Form).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
+    string formsRelease = formsVersion.Split(new[] { '+', '-' })[0];
+    bool runtimeMatches = Version.TryParse(expectedRuntime, out var expectedVersion) && Environment.Version == expectedVersion;
+    bool formsMatches = formsRelease == expectedRuntime;
+    Console.WriteLine($"RUNTIME expected={expectedRuntime}; NETCore={Environment.Version}; WindowsForms={formsVersion}");
+    if (!runtimeMatches || !formsMatches)
+    {
+        Console.Error.WriteLine($"FAIL expected runtime: NETCore={runtimeMatches}; WindowsForms={formsMatches}");
+        return 2;
+    }
+    Console.WriteLine("PASS expected NETCore and WindowsForms runtime patch");
+}
 
 if (args.Length > 0)
 {
@@ -52,6 +69,7 @@ Check("narrow work area does not overflow", () => {
     var b = CoreRules.PlaceBar(d,w,192); return w.Contains(b) && b.Width > 0 && b.Height > 0;
 });
 FeatureTests.Run(Check);
+StartupTests.Run(Check);
 InteractionTests.Run(Check);
 PreferencesTests.Run(Check);
 AutoSwitchTests.Run(Check);

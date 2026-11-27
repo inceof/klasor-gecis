@@ -66,6 +66,8 @@ internal sealed class SettingsWindow : Form
     {
         page = navigation.ContainsKey(name) ? name : "general";
         SuspendLayout(); content.SuspendLayout();
+        // ToolTip retains registered controls even after Control.Dispose().
+        tips.RemoveAll();
         foreach (Control control in content.Controls.Cast<Control>().ToArray()) control.Dispose();
         content.Controls.Clear(); content.RowStyles.Clear(); content.RowCount = 0;
         switches.Clear(); shortcutValue = recentCount = null; clearHistory = addFavorite = null; favorites = null; favoriteFingerprint = "";
@@ -228,6 +230,7 @@ internal sealed class SettingsWindow : Form
         string fingerprint = string.Join('\n', state.Favorites.Select(f => f.Path + "\t" + f.DisplayName));
         if (fingerprint == favoriteFingerprint && favorites.Controls.Count > 0) return;
         favoriteFingerprint = fingerprint;
+        tips.RemoveAll();
         foreach (Control control in favorites.Controls.Cast<Control>().ToArray()) control.Dispose(); favorites.Controls.Clear();
         favorites.RowStyles.Clear(); favorites.RowCount = 0;
         foreach (var favorite in state.Favorites)

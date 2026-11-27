@@ -30,7 +30,8 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
     private readonly ContextMenuStrip _foldersMenu = new FolderPickerMenu { ShowImageMargin = false, ShowCheckMargin = true };
     private readonly Native.WinEventProc _callback;
     private readonly List<nint> _hooks = [];
-    private readonly Dictionary<nint, long> _recency = [];
+    private readonly Dictionary<nint, (long Order, long ObservedAt)> _recency = [];
+    private readonly Func<nint, bool> _windowExists = Native.IsWindow;
     private IReadOnlyList<FolderLocation> _folders = [];
     private FolderLocation? _selected;
     private DialogTarget? _target;
@@ -80,7 +81,7 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
         long z = 0;
         Native.EnumWindows((h, _) =>
         {
-            if (Native.Class(h) is "CabinetWClass" or "ExploreWClass") _recency[h] = --z;
+            if (Native.Class(h) is "CabinetWClass" or "ExploreWClass") _recency[h] = (--z, Environment.TickCount64);
             return true;
         }, 0);
         _timer.Tick += (_, _) => Reconcile();
@@ -235,6 +236,12 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
         if (_disposed || hwnd == 0) return;
         if (ev == 0x8001 && objectId == 0 && childId == 0)
         {
+            // A queued destroy may refer to a previous owner of this HWND. Keep
+            // a live observation made after it (also keep an ambiguous same tick).
+            // No class/Shell lookup is possible or necessary for a dead window.
+            long destroyedAt = WindowEventMilliseconds(time, Environment.TickCount64);
+            if (_recency.TryGetValue(hwnd, out var visit) &&
+                (visit.ObservedAt < destroyedAt || !_windowExists(hwnd))) _recency.Remove(hwnd);
             _autoPolicy.Destroyed(hwnd);
             if (_pendingAuto?.Target.Handle == hwnd || _pendingAuto?.Source.Handle == hwnd) _pendingAuto = null;
             if (_activeAuto?.Target.Handle == hwnd || _activeAuto?.Source.Handle == hwnd) _navigation?.Cancel();
@@ -251,13 +258,17 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
             // Preserve the event's real window even when several foreground changes coalesce.
             if (Native.Class(hwnd) is "CabinetWClass" or "ExploreWClass")
             {
-                _recency[hwnd] = ++_sequence;
+                _recency[hwnd] = (++_sequence, WindowEventMilliseconds(time, Environment.TickCount64));
             }
             if (_busy && hwnd != _target?.Handle) _navigation?.Cancel();
         }
         if (ev == 3 || (objectId == 0 && (hwnd == _target?.Handle || hwnd == _selected?.WindowHandle || ev == 0x8001)))
             QueueUpdate();
     }
+
+    // Expand the event's wrapping DWORD tick into the current uptime epoch.
+    private static long WindowEventMilliseconds(uint time, long now) =>
+        now - unchecked((uint)now - time);
 
     private void QueueUpdate()
     {
@@ -287,7 +298,7 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
             if (Native.Class(foreground) is "CabinetWClass" or "ExploreWClass")
             {
                 _refreshPolicy.Invalidate();
-                _recency[foreground] = ++_sequence;
+                _recency[foreground] = (++_sequence, Environment.TickCount64);
             }
             if (_busy && foreground != _target?.Handle) _navigation?.Cancel();
         }
@@ -498,7 +509,8 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
                 return;
             }
             if (autoIntent is not null && string.Equals(target.CurrentFolder(), destination, StringComparison.OrdinalIgnoreCase)) return;
-            var result = await DialogNavigator.NavigateAsync(target, destination, _navigation.Token);
+            var result = await DialogNavigator.NavigateAsync(target, destination, _navigation.Token,
+                allowPointerMotion: autoIntent is null);
             Diagnostics.Write("navigation", result.Code + "; trigger=" + (autoIntent is not null ? "automatic" : requested?.Origin.ToString() ?? "manual") +
                 "; filenamePreserved=" + result.FilenamePreserved + "; filterPreserved=" + result.FilterPreserved);
             if (!_disposed) _bar.SetStatus(result.Success && result.Interaction != InteractionRestore.Skipped ? null : result.Message,
@@ -544,6 +556,7 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
             Localizer.Changed -= OnLanguageChanged;
             _timer.Stop(); _timer.Dispose();
             foreach (var hook in _hooks) Native.UnhookWinEvent(hook);
+            _recency.Clear();
             _settingsWindow?.Dispose();
             _foldersMenu.Dispose();
             UnregisterShortcut(); _messages.Dispose(); _source.Dispose(); _availability.Dispose();

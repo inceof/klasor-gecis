@@ -19,6 +19,9 @@ internal static class LiveHarness
         if (args[0] == "--open-fixture") return SourceHarness.RunOpenFixture(args);
         if (args[0] == "--settings-suite") return RunSettings(args);
         if (args[0] == "--performance-suite") return PerformanceHarness.Run(args);
+        if (args[0] == "--menu-performance-suite") return PerformanceHarness.RunMenu(args);
+        if (args[0] == "--startup-performance-suite") return PerformanceHarness.RunStartup(args);
+        if (args[0] == "--resource-lifecycle-suite") return PerformanceHarness.RunLifecycle(args);
         if (args[0] == "--saved-suite") return SavedFolderHarness.Run(args);
         if (args[0] == "--appearance-suite") return AppearanceHarness.Run(args);
         if (args[0] == "--bar-lifecycle-suite") return RunBarLifecycle(args);
@@ -332,16 +335,43 @@ internal static class LiveHarness
         if (t.FilenameEdit != 0) Native.TryReadText(t.FilenameEdit, out filename);
         return new(t.CurrentFolder(), filename, t.FilterIndex(), Native.IsWindow(t.Handle), Native.GetForegroundWindow() == t.Handle);
     }
-    internal static nint FindOwnDialog(string title)
+    internal static nint FindOwnDialog(string title, bool interactive = true)
     {
         nint found = 0;
         Native.EnumWindows((h, _) =>
         {
             Native.GetWindowThreadProcessId(h, out var pid);
-            if (pid == Environment.ProcessId && Native.Class(h) == "#32770" && Native.Title(h) == title) { found = h; return false; }
+            if (pid == Environment.ProcessId && Native.Class(h) == "#32770" && Native.Title(h) == title &&
+                (!interactive || (Native.IsWindowVisible(h) && Native.IsWindowEnabled(h) && !Native.IsIconic(h))))
+            { found = h; return false; }
             return true;
         }, 0);
         return found;
+    }
+
+    internal static DialogTarget? ReadyOwnDialog(string title, string initialFolder)
+    {
+        nint window = FindOwnDialog(title);
+        if (window == 0) return null;
+        var target = DialogTarget.Detect(window);
+        if (target is null) return null;
+        if (!target.IsCurrent()) { FocusTestWindow(window); return null; }
+        return target.FilenameEdit != 0 && Native.TryReadText(target.FilenameEdit, out _) &&
+            target.FilterIndex() is not null && string.Equals(target.CurrentFolder(), initialFolder, StringComparison.OrdinalIgnoreCase)
+            ? target : null;
+    }
+
+    internal static object DescribeOwnDialog(nint window)
+    {
+        Native.GetWindowThreadProcessId(window, out uint pid);
+        if (pid != Environment.ProcessId) return new { Handle = (long)window, Owned = false };
+        return new
+        {
+            Handle = (long)window, Owned = true, Class = Native.Class(window),
+            Visible = Native.IsWindowVisible(window), Enabled = Native.IsWindowEnabled(window),
+            Foreground = Native.GetForegroundWindow() == window,
+            Children = Native.Children(window).Select(h => new { Class = Native.Class(h), Id = Native.GetDlgCtrlID(h), Visible = Native.IsWindowVisible(h), Enabled = Native.IsWindowEnabled(h) }).ToArray()
+        };
     }
     private static void Record(string name, bool pass, object? detail)
     {

@@ -6,6 +6,115 @@ internal static class FeatureTests
 {
     internal static void Run(Action<string, Func<bool>> check)
     {
+        check("MRU real destroy path releases closed Explorer records", () =>
+        {
+            var fixture = new MruContext();
+            fixture.Seed(11, 8); fixture.Seed(22, 12);
+            fixture.Event(0x8001, 22);
+            return fixture.Recency.Count == 1 && fixture.Recency.ContainsKey(11) && !fixture.Recency.ContainsKey(22);
+        });
+        check("MRU repeated open-close cycle retains only live Explorer records", () =>
+        {
+            var fixture = new MruContext();
+            fixture.Seed(11, 8); fixture.Seed(22, 12);
+            int peak = fixture.Recency.Count;
+            for (int index = 0; index < 64; index++)
+            {
+                nint handle = 1000 + index;
+                fixture.Seed(handle, 20 + index);
+                peak = Math.Max(peak, fixture.Recency.Count);
+                fixture.Event(0x8001, handle);
+            }
+            Console.WriteLine($"MRU lifecycle opened=66 closed=64 live=2 retained={fixture.Recency.Count} stale={fixture.Recency.Count - 2} peak={peak}");
+            return fixture.Recency.Count == 2 && fixture.Recency.ContainsKey(11) && fixture.Recency.ContainsKey(22);
+        });
+        check("MRU repeated and unknown destroy events are idempotent", () =>
+        {
+            var fixture = new MruContext(); fixture.Seed(11, 8); fixture.Seed(22, 12);
+            fixture.Event(0x8001, 22); fixture.Event(0x8001, 22);
+            fixture.Event(0x8001, 9999); fixture.Event(0x8001, 0);
+            return fixture.Recency.Count == 1 && fixture.Recency[11].Order == 8;
+        });
+        check("MRU child and non-window object destruction cannot remove the parent", () =>
+        {
+            var fixture = new MruContext(); fixture.Seed(11, 8);
+            fixture.Event(0x8001, 11, objectId: -4);
+            fixture.Event(0x8001, 11, childId: 1);
+            fixture.Event(0x8001, 99);
+            return fixture.Recency.Count == 1 && fixture.Recency[11].Order == 8;
+        });
+        check("MRU startup z-order and foreground rank survive an unrelated close", () =>
+        {
+            var fixture = new MruContext();
+            fixture.Seed(11, -1); fixture.Seed(22, -2); fixture.Seed(33, -3);
+            var a = new FolderLocation(11, 101, @"D:\A", "A");
+            var b = new FolderLocation(22, 202, @"D:\B", "B");
+            var c = new FolderLocation(33, 303, @"D:\C", "C");
+            var folders = new[] { c, b, a };
+            if (!SourceSelection.Order(folders, fixture.Recency, _ => true).SequenceEqual(new[] { a, b, c })) return false;
+            fixture.Seed(22, 1, Environment.TickCount64 - 1000);
+            fixture.Event(0x8001, 33);
+            return SourceSelection.Order(new[] { a, b }, fixture.Recency, _ => true).SequenceEqual(new[] { b, a }) &&
+                fixture.Recency[11].Order == -1 && fixture.Recency[22].Order == 1;
+        });
+        check("MRU timestamps cannot change equal-rank source ordering", () =>
+        {
+            var fixture = new MruContext(); fixture.Seed(11, 8, 50); fixture.Seed(22, 8, 100);
+            var a = new FolderLocation(11, 101, @"D:\A", "A");
+            var b = new FolderLocation(22, 202, @"D:\B", "B");
+            return SourceSelection.Order(new[] { a, b }, fixture.Recency, _ => true).SequenceEqual(new[] { a, b });
+        });
+        check("MRU hide minimize and absent Shell snapshot retain live preference", () =>
+        {
+            var fixture = new MruContext(); fixture.Seed(11, 8); fixture.Seed(22, 12);
+            fixture.ExistingWindows.UnionWith(new nint[] { 11, 22 });
+            fixture.Event(0x8003, 22); fixture.Event(0x16, 22);
+            if (SourceSelection.Order(Array.Empty<FolderLocation>(), fixture.Recency, _ => true).Count != 0) return false;
+            fixture.Event(0x8002, 22); fixture.Event(0x17, 22);
+            var a = new FolderLocation(11, 101, @"D:\A", "A");
+            var b = new FolderLocation(22, 202, @"D:\B", "B");
+            return fixture.Recency.Count == 2 && SourceSelection.Order(new[] { a, b }, fixture.Recency, _ => true)[0] == b;
+        });
+        check("MRU reused HWND cannot inherit a destroyed window's rank", () =>
+        {
+            long time = Environment.TickCount64 - 1000;
+            var fixture = new MruContext(); fixture.Seed(11, 80, time - 100); fixture.Seed(22, 12, time - 100);
+            fixture.ExistingWindows.Add(11); // A new owner exists before the old destroy is delivered.
+            fixture.Event(0x8001, 11, time: unchecked((uint)time));
+            var old = new FolderLocation(11, 101, @"D:\Old", "Old");
+            var reused = new FolderLocation(11, 202, @"D:\New", "New");
+            var other = new FolderLocation(22, 303, @"D:\Other", "Other");
+            if (fixture.Recency.ContainsKey(11) || SourceSelection.Resolve(old, new[] { reused }) is not null ||
+                SourceSelection.Order(new[] { reused, other }, fixture.Recency, _ => true)[0] != other) return false;
+            fixture.Seed(11, 81, time + 100);
+            return SourceSelection.Order(new[] { other, reused }, fixture.Recency, _ => true)[0] == reused;
+        });
+        check("MRU delayed destroy preserves a newer live observation of the same HWND", () =>
+        {
+            long time = Environment.TickCount64 - 1000;
+            var fixture = new MruContext(); fixture.Seed(11, 81, time + 100);
+            fixture.ExistingWindows.Add(11);
+            fixture.Event(0x8001, 11, time: unchecked((uint)time));
+            return fixture.Recency.Count == 1 && fixture.Recency[11] == (81, time + 100);
+        });
+        check("MRU ambiguous same-tick live observation is kept until the handle is dead", () =>
+        {
+            long time = Environment.TickCount64 - 1000;
+            var fixture = new MruContext(); fixture.Seed(11, 81, time);
+            fixture.ExistingWindows.Add(11);
+            fixture.Event(0x8001, 11, time: unchecked((uint)time));
+            if (fixture.Recency.Count != 1) return false;
+            fixture.ExistingWindows.Remove(11);
+            fixture.Event(0x8001, 11, time: unchecked((uint)(time - 50)));
+            return fixture.Recency.Count == 0;
+        });
+        check("MRU WinEvent timestamp expands across the DWORD uptime wrap", () =>
+        {
+            var method = typeof(FolderAppContext).GetMethod("WindowEventMilliseconds", BindingFlags.Static | BindingFlags.NonPublic)!;
+            long expanded = (long)method.Invoke(null, new object[] { 0xFFFFFFF0u, 0x100000020L })!;
+            long current = (long)method.Invoke(null, new object[] { 0x10u, 0x100000020L })!;
+            return expanded == 0xFFFFFFF0L && current == 0x100000010L;
+        });
         check("queued source update survives native folder bar destruction", () => InSta(() => WithSettings(path =>
         {
             using var source = new CountingEmptySource();
@@ -20,7 +129,7 @@ internal static class FeatureTests
         })));
         var a = new FolderLocation(11, 101, @"D:\Kaynak A", "Kaynak A");
         var b = new FolderLocation(22, 202, @"D:\Kaynak B", "Kaynak B");
-        var recent = new Dictionary<nint, long> { [11] = 8, [22] = 12 };
+        var recent = new Dictionary<nint, (long Order, long ObservedAt)> { [11] = (8, 0), [22] = (12, 0) };
         check("source order prefers most recently used valid window", () =>
             SourceSelection.Order(new[] { a, b }, recent, _ => true)[0] == b);
         check("closed or identity-changed sources are excluded", () =>
@@ -56,7 +165,7 @@ internal static class FeatureTests
         });
         check("source MRU changes immediately and closed source cannot remain preferred", () =>
         {
-            recent[11] = 20;
+            recent[11] = (20, 0);
             return SourceSelection.Order(new[] { a, b }, recent, _ => true)[0] == a &&
                 SourceSelection.Order(new[] { a, b }, recent, f => f != a)[0] == b;
         });
@@ -128,6 +237,29 @@ internal static class FeatureTests
             } while (watch.ElapsedMilliseconds < 1500);
             return false;
         })));
+    }
+
+    private sealed class MruContext
+    {
+        private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        private readonly FolderAppContext context = (FolderAppContext)
+            System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(FolderAppContext));
+        internal readonly Dictionary<nint, (long Order, long ObservedAt)> Recency = [];
+        internal readonly HashSet<nint> ExistingWindows = [];
+        internal MruContext()
+        {
+            // Exercise the actual event method without constructing tray windows,
+            // hooks, Shell readers, settings stores or shortcut registrations.
+            typeof(FolderAppContext).GetField("_recency", Fields)!.SetValue(context, Recency);
+            typeof(FolderAppContext).GetField("_autoPolicy", Fields)!.SetValue(context, new AutoSwitchPolicy());
+            typeof(FolderAppContext).GetField("_windowExists", Fields)!.SetValue(context, new Func<nint, bool>(ExistingWindows.Contains));
+            typeof(FolderAppContext).GetField("_queued", Fields)!.SetValue(context, true);
+            GC.SuppressFinalize(context);
+        }
+        internal void Seed(nint handle, long order, long observedAt = 0) => Recency[handle] = (order, observedAt);
+        internal void Event(uint ev, nint handle, int objectId = 0, int childId = 0, uint time = 0) =>
+            typeof(FolderAppContext).GetMethod("OnWindowEvent", Fields)!.Invoke(context,
+                new object[] { (nint)0, ev, handle, objectId, childId, (uint)7, time });
     }
 
     private sealed class CountingEmptySource : IExplorerSource

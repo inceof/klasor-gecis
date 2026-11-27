@@ -71,7 +71,7 @@ internal static class SavedFolderHarness
             using var context = executable is null ? new FolderAppContext(Path.Combine(root, "shortcut.json"), new EmptySource()) : null;
             RunDialog(context, initial, destination, FolderOrigin.Favorite, false, true);
             RunDialog(context, initial, destination, FolderOrigin.Recent, true, true);
-            RunDialog(context, initial, file, FolderOrigin.Favorite, false, false);
+            RunDialog(context, initial, file, FolderOrigin.Favorite, false, false, destination);
             var after = new PreferencesStore(preferencesPath);
             Record("only verified successful folder appears in persisted history", after.Current.Recent.Any(r => r.Path == destination) &&
                 !after.Current.Recent.Any(r => r.Path == file));
@@ -94,7 +94,8 @@ internal static class SavedFolderHarness
         return failures == 0 ? 0 : 1;
     }
 
-    private static void RunDialog(FolderAppContext? context, string initial, string destination, FolderOrigin origin, bool save, bool shouldNavigate)
+    private static void RunDialog(FolderAppContext? context, string initial, string destination, FolderOrigin origin, bool save, bool shouldNavigate,
+        string? recoveryFolder = null)
     {
         using var owner = new Form { Text = "KlasorGecis saved fixture owner", Size = new Size(300, 150) };
         owner.Show();
@@ -238,8 +239,43 @@ internal static class SavedFolderHarness
                     using var bitmap = new Bitmap(row.Width, row.Height);
                     using (var graphics = Graphics.FromImage(bitmap)) graphics.CopyFromScreen(row.Location, Point.Empty, row.Size);
                     bitmap.Save(Path.Combine(Path.GetDirectoryName(logPath)!, "Error-row.png"));
+                    if (recoveryFolder is not null)
+                    {
+                        int recoveryLogStart = ReadSharedLog(logPath).Length;
+                        var recoveryStartedUtc = DateTimeOffset.UtcNow;
+                        if (!Click(target, arrowWindow, Center(Native.Frame(arrowWindow)))) throw new Exception("Recovery menu could not be reopened.");
+                        var recoveryClock = Stopwatch.StartNew();
+                        (nint Window, Point Point) choice = default;
+                        while (recoveryClock.ElapsedMilliseconds < 2000 && choice.Window == 0)
+                        {
+                            try { choice = FindAccessibleName(name => name.Contains(recoveryFolder, StringComparison.OrdinalIgnoreCase)); }
+                            catch (Exception e) when (e.Message == "Saved item could not be found in native accessibility tree.") { await Task.Delay(30); }
+                        }
+                        if (choice.Window == 0 || !Click(target, choice.Window, choice.Point)) throw new Exception("Recovery favorite could not be selected.");
+                        recoveryClock.Restart();
+                        bool historyReady = false;
+                        string? historyReadError = null;
+                        while (recoveryClock.ElapsedMilliseconds < 5000)
+                        {
+                            var persisted = new PreferencesStore(Path.Combine(Path.GetDirectoryName(logPath)!, "folders.json"));
+                            historyReadError = persisted.Error;
+                            var recent = persisted.Current.Recent;
+                            historyReady = historyReadError is null && recent.Any(r => r.Path == recoveryFolder && r.LastUsedUtc >= recoveryStartedUtc) &&
+                                !recent.Any(r => r.Path == destination);
+                            if (target.CurrentFolder() == recoveryFolder && ReadSharedLog(logPath)[recoveryLogStart..].Contains("navigation ok; trigger=Favorite") && historyReady) break;
+                            await Task.Delay(30);
+                        }
+                        Native.TryReadText(target.FilenameEdit, out var recoveredName);
+                        Record("rejected file is followed by a successful favorite in the same dialog without losing filename or filter",
+                            target.IsCurrent() && target.CurrentFolder() == recoveryFolder && recoveredName == beforeName && target.FilterIndex() == beforeFilter &&
+                            ReadSharedLog(logPath)[recoveryLogStart..].Contains("navigation ok; trigger=Favorite"));
+                        Record("failed favorite never enters history while the successful retry is persisted",
+                            historyReady);
+                        results.Add(new { Name = "recovery persistence observation", RecoveryStartedUtc = recoveryStartedUtc,
+                            ObservedWithinMs = recoveryClock.ElapsedMilliseconds, HistoryReadError = historyReadError, HistoryReady = historyReady });
+                    }
                 }
-                results.Add(new { Name = "saved interaction state", ActualFolder = target.CurrentFolder(), Expected = shouldNavigate ? destination : initial,
+                results.Add(new { Name = "saved interaction state", ActualFolder = target.CurrentFolder(), Expected = !shouldNavigate && recoveryFolder is not null ? recoveryFolder : shouldNavigate ? destination : initial,
                     Current = target.IsCurrent(), FilenameSame = beforeName == afterName, FilterSame = beforeFilter == target.FilterIndex(),
                     Target = (long)target.Handle, Bar = (long)barWindow, ForegroundEvents = foregroundEvents.ToArray(),
                     Log = context is null ? ReadSharedLog(logPath) : null });

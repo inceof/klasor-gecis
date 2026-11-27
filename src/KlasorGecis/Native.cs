@@ -144,6 +144,10 @@ internal static class Native
         start = (int)first; end = (int)last; return true;
     }
     internal static bool Keys(params (ushort Key, bool Up)[] keys) => KeysWithStamp(out _, keys);
+    internal static bool MouseButtonsReleased() =>
+        (GetAsyncKeyState(1) & 0x8000) == 0 && (GetAsyncKeyState(2) & 0x8000) == 0 &&
+        (GetAsyncKeyState(4) & 0x8000) == 0 && (GetAsyncKeyState(5) & 0x8000) == 0 &&
+        (GetAsyncKeyState(6) & 0x8000) == 0;
     private static readonly nuint InputMask = IntPtr.Size == 8 ? unchecked((nuint)0xFFFFFFFF00000000UL) : 0xFFFF0000u;
     private static readonly nuint InputPrefix = IntPtr.Size == 8
         ? unchecked((nuint)((ulong)Random.Shared.NextInt64(1, int.MaxValue) << 32))

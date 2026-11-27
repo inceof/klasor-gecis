@@ -6,6 +6,17 @@ internal static class FolderMenu
         PreferencesStore preferences, string? application, FolderLocation? selected,
         Action<FolderRequest> navigate, Action<string?> changed, int maximumWidth, Action? settings = null)
     {
+        // Item disposal, insertion and visibility changes all request layout.
+        // Arrange once after the complete menu has its final visible section.
+        menu.SuspendLayout();
+        try { PopulateItems(menu, folders, preferences, application, selected, navigate, changed, maximumWidth, settings); }
+        finally { menu.ResumeLayout(true); }
+    }
+
+    private static void PopulateItems(ContextMenuStrip menu, IReadOnlyList<FolderLocation> folders,
+        PreferencesStore preferences, string? application, FolderLocation? selected,
+        Action<FolderRequest> navigate, Action<string?> changed, int maximumWidth, Action? settings)
+    {
         foreach (var item in menu.Items.Cast<ToolStripItem>().ToArray()) item.Dispose();
         menu.Items.Clear();
         AppTheme.Style(menu);
@@ -100,13 +111,18 @@ internal static class FolderMenu
             var remove = new ToolStripMenuItem(Localizer.T("Favoriden kaldır"));
             remove.DropDown.MaximumSize = new Size(width + Scale(8), Math.Max(100, menu.MaximumSize.Height));
             remove.DropDown.Renderer = menu.Renderer; remove.DropDown.Font = menu.Font;
-            foreach (var favorite in state.Favorites)
+            remove.DropDown.SuspendLayout();
+            try
             {
-                var item = new ToolStripMenuItem(FitCaption(favorite.DisplayName).Replace("&", "&&"))
-                { ToolTipText = favorite.Path, AccessibleName = favorite.DisplayName + ", " + favorite.Path };
-                item.Click += (_, _) => { preferences.RemoveFavorite(favorite.Path, out var error); changed(error); };
-                remove.DropDownItems.Add(item);
+                foreach (var favorite in state.Favorites)
+                {
+                    var item = new ToolStripMenuItem(FitCaption(favorite.DisplayName).Replace("&", "&&"))
+                    { ToolTipText = favorite.Path, AccessibleName = favorite.DisplayName + ", " + favorite.Path };
+                    item.Click += (_, _) => { preferences.RemoveFavorite(favorite.Path, out var error); changed(error); };
+                    remove.DropDownItems.Add(item);
+                }
             }
+            finally { remove.DropDown.ResumeLayout(true); }
             menu.Items.Add(remove);
         }
         if (settings is not null)

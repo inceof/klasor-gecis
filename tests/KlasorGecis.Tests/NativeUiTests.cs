@@ -5,6 +5,27 @@ internal static class NativeUiTests
 {
     internal static void Run(Action<string, Func<bool>> check)
     {
+        check("native fixture lookup rejects a hidden dialog with matching title", () => InSta(() =>
+        {
+            string title = "KlasorGecis hidden fixture " + Guid.NewGuid().ToString("N");
+            using var fixture = new DialogProbe(title);
+            return !Native.IsWindowVisible(fixture.Handle) && LiveHarness.FindOwnDialog(title) == 0;
+        }));
+        check("native fixture lookup rejects a disabled dialog with matching title", () => InSta(() =>
+        {
+            string title = "KlasorGecis disabled fixture " + Guid.NewGuid().ToString("N");
+            using var fixture = new DialogProbe(title);
+            ShowWindow(fixture.Handle, 4);
+            EnableWindow(fixture.Handle, false);
+            return Native.IsWindowVisible(fixture.Handle) && !Native.IsWindowEnabled(fixture.Handle) && LiveHarness.FindOwnDialog(title) == 0;
+        }));
+        check("native performance cannot pass without a completed navigation", () =>
+            PerformanceHarness.SampleStatus(1, 1, 0, true, 0, null) == "FAIL");
+        check("native performance reports interruption separately from a successful navigation", () =>
+            PerformanceHarness.SampleStatus(1, 1, 1, true, 1, null) == "BLOCKED" &&
+            PerformanceHarness.SampleStatus(1, 1, 0, true, 1, null) == "PASS" &&
+            PerformanceHarness.SampleStatus(1, 1, 0, true, 1, "cancelled") == "FAIL" &&
+            PerformanceHarness.SampleStatus(0, 1, 0, false, 0, null) == "FAIL");
         check("successful startup persistence produces no error message", () =>
         {
             bool current = false;
@@ -60,6 +81,55 @@ internal static class NativeUiTests
             var tray = (NotifyIcon)typeof(FolderAppContext).GetField("_tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(context)!;
             return tray.ContextMenuStrip?.Items["AppSettings"] is ToolStripMenuItem && !File.Exists(path);
         })));
+        check("leaving favorites releases tooltips of disposed page controls", () => InSta(() => PreferencesTests.WithFile(path =>
+        {
+            var preferences = new PreferencesStore(path);
+            preferences.AddFavorite(@"D:\Favori Çınar", "Çınar", out _);
+            using var context = new FolderAppContext(Path.Combine(Path.GetDirectoryName(path)!, "shortcut.json"), new EmptySource());
+            using var window = new SettingsWindow(context);
+            window.SelectPage("favorites");
+            var label = DataLabels(window).First();
+            var tips = (ToolTip)typeof(SettingsWindow).GetField("tips", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            if (string.IsNullOrEmpty(tips.GetToolTip(label))) return false;
+            window.SelectPage("general");
+            return label.IsDisposed && string.IsNullOrEmpty(tips.GetToolTip(label));
+        })));
+        check("refreshing favorites releases old tooltips and preserves current labels", () => InSta(() => PreferencesTests.WithFile(path =>
+        {
+            var preferences = new PreferencesStore(path);
+            preferences.AddFavorite(@"D:\Favori Çınar", "Çınar", out _);
+            preferences.AddFavorite(@"D:\Diğer", "Diğer", out _);
+            using var context = new FolderAppContext(Path.Combine(Path.GetDirectoryName(path)!, "shortcut.json"), new EmptySource());
+            using var window = new SettingsWindow(context);
+            window.SelectPage("favorites");
+            var oldLabels = DataLabels(window).ToArray();
+            var tips = (ToolTip)typeof(SettingsWindow).GetField("tips", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            if (context.RemoveFavorite(@"D:\Favori Çınar") is not null) return false;
+            typeof(SettingsWindow).GetMethod("RefreshState", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            return oldLabels.All(label => label.IsDisposed && string.IsNullOrEmpty(tips.GetToolTip(label))) &&
+                DataLabels(window).Count() == 2 && DataLabels(window).All(label => tips.GetToolTip(label) == label.Text);
+        })));
+        check("large favorite menu batches layout and disposes replaced choices", () => InSta(() => PreferencesTests.WithFile(path =>
+        {
+            File.WriteAllBytes(path, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new FolderPreferences
+            {
+                Favorites = Enumerable.Range(0, 80).Select(i => new FavoriteFolder(@"D:\Sentetik Çınar\" + i, "Proje " + i)).ToArray()
+            }));
+            var preferences = new PreferencesStore(path);
+            using var menu = new LayoutCountingMenu();
+            _ = menu.Handle;
+            menu.LayoutCount = 0;
+            FolderRequest? selected = null;
+            FolderMenu.Populate(menu, [], preferences, null, null, request => selected = request, _ => { }, 420);
+            var previous = menu.Items.Cast<ToolStripItem>().Where(i => i.Tag is FolderRequest).ToArray();
+            if (menu.LayoutCount > 8 || previous.Length != 80 || previous.Any(i => !i.Available)) return false;
+            previous[^1].PerformClick();
+            if (selected?.Path != @"D:\Sentetik Çınar\79") return false;
+            menu.LayoutCount = 0;
+            FolderMenu.Populate(menu, [], preferences, null, null, _ => { }, _ => { }, 420);
+            return menu.LayoutCount <= 8 && previous.All(i => i.IsDisposed) &&
+                menu.Items.Cast<ToolStripItem>().Count(i => i.Available && i.Tag is FolderRequest) == 80;
+        })));
         check("settings write failure retains the stored value and switch while showing the error", () => InSta(() => PreferencesTests.WithFile(path =>
         {
             using var context = new FolderAppContext(Path.Combine(Path.GetDirectoryName(path)!, "shortcut.json"), new EmptySource());
@@ -73,6 +143,37 @@ internal static class NativeUiTests
             return toggle.Checked && context.ReadSettings().Automatic && warning.Text.Length > 0 && File.ReadAllText(path) == before;
         })));
     }
+
+    private static IEnumerable<Label> DataLabels(Control parent)
+    {
+        foreach (Control control in parent.Controls)
+        {
+            if (control is Label label && label.Name.StartsWith("Data_", StringComparison.Ordinal)) yield return label;
+            foreach (var child in DataLabels(control)) yield return child;
+        }
+    }
+
+    private sealed class LayoutCountingMenu : ContextMenuStrip
+    {
+        internal int LayoutCount;
+        protected override void OnLayout(LayoutEventArgs e) { LayoutCount++; base.OnLayout(e); }
+    }
+
+    private sealed class DialogProbe : IDisposable
+    {
+        internal nint Handle { get; }
+        internal DialogProbe(string title)
+        {
+            Handle = CreateWindowEx(0, "#32770", title, 0x80C80000, 20, 20, 180, 100, 0, 0, 0, 0);
+            if (Handle == 0 || Native.Class(Handle) != "#32770") throw new InvalidOperationException("Native dialog probe creation failed.");
+        }
+        public void Dispose() { if (Handle != 0) DestroyWindow(Handle); }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true, EntryPoint = "CreateWindowExW")]
+    private static extern nint CreateWindowEx(uint exStyle, string className, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool DestroyWindow(nint window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnableWindow(nint window, bool enabled);
 
     private sealed class EmptySource : IExplorerSource
     {

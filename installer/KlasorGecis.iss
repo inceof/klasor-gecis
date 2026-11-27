@@ -1,8 +1,14 @@
 #define AppName "Klasör Geçiş"
-#define AppVersion "0.5.0"
+#define AppVersion "0.5.2"
 #define AppFileName "KlasorGecis.exe"
 #define RootDir AddBackslash(SourcePath) + ".."
 #define OutputFolder RootDir + "\release\setup"
+#ifndef PayloadDir
+  #define PayloadDir RootDir + "\release\win-x64"
+#endif
+#if GetVersionNumbersString(PayloadDir + "\" + AppFileName) != AppVersion + ".0"
+  #error Installer payload version does not match AppVersion; build the current source and specify PayloadDir.
+#endif
 
 [Setup]
 AppId=KlasorGecis.FolderQuickSwitch
@@ -27,7 +33,7 @@ WizardStyle=modern
 ShowLanguageDialog=yes
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=0.5.0.0
+VersionInfoVersion={#AppVersion}.0
 VersionInfoDescription=Klasör Geçiş Windows x64 Setup
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppVersion}
@@ -71,11 +77,11 @@ Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm
 Name: "autostart"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:ExtraOptions}"; Flags: unchecked
 
 [Files]
-Source: "{#RootDir}\release\win-x64\KlasorGecis.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\KlasorGecis.exe"; DestDir: "{app}"; Flags: ignoreversion
 
-Source: "{#RootDir}\release\win-x64\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RootDir}\release\win-x64\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RootDir}\release\win-x64\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppFileName}"
@@ -89,20 +95,89 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#AppFileName}"; Description: "{cm:LaunchApp,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function IsStartupProfilePath(Path: String): Boolean;
+var
+  I, ShareStart: Integer;
+  Drive: Boolean;
+begin
+  Result := False;
+  if Length(Path) < 3 then Exit;
+  Drive := (((Path[1] >= 'A') and (Path[1] <= 'Z')) or
+    ((Path[1] >= 'a') and (Path[1] <= 'z'))) and
+    (Path[2] = ':') and ((Path[3] = '\') or (Path[3] = '/'));
+  if not Drive then
+  begin
+    // Require an unambiguous UNC server and share, never a device namespace.
+    if (Copy(Path, 1, 2) <> '\\') or (Path[3] = '\') or
+      (Copy(Path, 1, 4) = '\\.\') or (Copy(Path, 1, 4) = '\\?\') then Exit;
+    ShareStart := 3;
+    while ShareStart <= Length(Path) do
+    begin
+      if Path[ShareStart] = '\' then Break;
+      ShareStart := ShareStart + 1;
+    end;
+    if ShareStart >= Length(Path) then Exit;
+    if Path[ShareStart + 1] = '\' then Exit;
+  end;
+  for I := 1 to Length(Path) do
+  begin
+    if (Ord(Path[I]) < 32) or ((Ord(Path[I]) >= 127) and (Ord(Path[I]) <= 159)) or
+      (Pos(Path[I], '*?"<>|') > 0) then Exit;
+    if (Path[I] = ':') and not (Drive and (I = 2)) then Exit;
+  end;
+  Result := True;
+end;
+
+function OwnsStartupCommand(Command, InstalledExe: String): Boolean;
+var
+  ExeCommand, Tail, Profile, ProfilePrefix: String;
+  I, Slashes: Integer;
+begin
+  Result := False;
+  ExeCommand := '"' + InstalledExe + '"';
+  if CompareText(Command, ExeCommand) = 0 then
+  begin
+    Result := True;
+    Exit;
+  end;
+  // Only accept the canonical command emitted by StartupSettings.CommandFor.
+  // The complete quoted EXE and exact flag delimit the optional single argument.
+  if CompareText(Copy(Command, 1, Length(ExeCommand)), ExeCommand) <> 0 then Exit;
+  Tail := Copy(Command, Length(ExeCommand) + 1, Length(Command));
+  ProfilePrefix := ' --profile-dir "';
+  if Copy(Tail, 1, Length(ProfilePrefix)) <> ProfilePrefix then Exit;
+  if Length(Tail) <= Length(ProfilePrefix) then Exit;
+  if Tail[Length(Tail)] <> '"' then Exit;
+  Profile := Copy(Tail, Length(ProfilePrefix) + 1, Length(Tail) - Length(ProfilePrefix) - 1);
+  if Pos('"', Profile) <> 0 then Exit;
+  Slashes := 0;
+  I := Length(Profile);
+  while I > 0 do
+  begin
+    if Profile[I] <> '\' then Break;
+    Slashes := Slashes + 1;
+    I := I - 1;
+  end;
+  // Closing quotes preceded by an odd number of slashes are literal quotes.
+  if (Slashes mod 2) <> 0 then Exit;
+  Delete(Profile, Length(Profile) - (Slashes div 2) + 1, Slashes div 2);
+  Result := IsStartupProfilePath(Profile);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  AutoRunValue, InstalledCommand: String;
+  AutoRunValue, InstalledExe: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    InstalledCommand := '"' + ExpandConstant('{app}\KlasorGecis.exe') + '"';
+    InstalledExe := ExpandConstant('{app}\KlasorGecis.exe');
     if RegQueryStringValue(HKCU,
       'Software\Microsoft\Windows\CurrentVersion\Run',
       'KlasorGecis', AutoRunValue) then
     begin
       // Remove ONLY the startup entry associated with this installation.
       // Preserve a user's independent portable copy or another installation.
-      if CompareText(Trim(AutoRunValue), InstalledCommand) = 0 then
+      if OwnsStartupCommand(AutoRunValue, InstalledExe) then
         RegDeleteValue(HKCU,
           'Software\Microsoft\Windows\CurrentVersion\Run', 'KlasorGecis');
     end;

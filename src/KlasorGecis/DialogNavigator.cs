@@ -8,7 +8,8 @@ internal sealed record NavigationResult(bool Success, string Code, string Messag
 
 internal static class DialogNavigator
 {
-    internal static async Task<NavigationResult> NavigateAsync(DialogTarget target, string folder, CancellationToken token)
+    internal static async Task<NavigationResult> NavigateAsync(DialogTarget target, string folder, CancellationToken token,
+        bool allowPointerMotion = true)
     {
         if (token.IsCancellationRequested) return Fail("cancelled", Localizer.T("Geçiş iptal edildi."));
         if (!CoreRules.TryNormalizePath(folder, out var path))
@@ -31,7 +32,7 @@ internal static class DialogNavigator
                 return Fail("modifier-held", Localizer.T("Kısayol tuşlarını bırakıp tekrar deneyin."));
             token.ThrowIfCancellationRequested();
             if (!target.IsCurrent()) return Fail("target-changed", Localizer.T("Dosya penceresi artık etkin değil."));
-            using var input = new InputMonitor();
+            using var input = new InputMonitor(allowPointerMotion);
             if (!input.Available) return Fail("input-monitor-unavailable", Localizer.T("Yeni kullanıcı hareketi izlenemedi; geçiş yapılmadı."));
             long inputEpoch = input.Epoch;
             if ((filename is not null && (!Native.TryReadText(target.FilenameEdit, out var currentName) || currentName != filename)) ||

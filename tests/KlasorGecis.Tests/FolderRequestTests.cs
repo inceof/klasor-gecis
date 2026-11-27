@@ -4,7 +4,7 @@ internal static class FolderRequestTests
 {
     internal static void Run(Action<string, Func<bool>> check)
     {
-        check("saved file target is rejected before any dialog input", () => PreferencesTests.WithFile(path =>
+        check("filesystem validation identifies a saved file as not a directory", () => PreferencesTests.WithFile(path =>
         {
             File.WriteAllText(path, "harmless synthetic file");
             using var checker = new FolderAvailability();
