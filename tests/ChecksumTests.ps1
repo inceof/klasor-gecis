@@ -71,7 +71,9 @@ try {
     Write-PackFixture $dependencies
     if ((Assert-RuntimePacks $assetsPath $fixtureTarget).Count -ne 3) { throw 'Valid pack graph rejected.' }
     Write-PackFixture @($dependencies[0],$dependencies[1])
-    Expect-Rejection { Assert-RuntimePacks $assetsPath $fixtureTarget } 'Missing runtime'
+    Expect-Rejection { Assert-RuntimePacks $assetsPath $fixtureTarget } 'Missing runtime/host pack: Microsoft\.NETCore\.App\.Host\.win-x64'
+    Write-PackFixture @($dependencies[0],$dependencies[2])
+    Expect-Rejection { Assert-RuntimePacks $assetsPath $fixtureTarget } 'Missing runtime/host pack: Microsoft\.WindowsDesktop\.App\.Runtime\.win-x64'
     $dependencies[2].version = '[10.0.8, 10.0.8]'; Write-PackFixture $dependencies
     Expect-Rejection { Assert-RuntimePacks $assetsPath $fixtureTarget } 'Wrong runtime'
     $dependencies[2].version = "[$fixtureTarget, $fixtureTarget]"; Write-PackFixture @($dependencies + $dependencies[0])

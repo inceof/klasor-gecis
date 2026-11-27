@@ -99,7 +99,8 @@ function Assert-RuntimePacks([string]$AssetsPath, [string]$Target) {
             }
         }
     }
-    if ($found.Count -ne $required.Count) { throw 'Missing runtime/host pack.' }
+    $missing = @($required | Where-Object { -not $found.ContainsKey($_) })
+    if ($missing.Count -gt 0) { throw "Missing runtime/host pack: $($missing -join ', ')" }
     return $found
 }
 
@@ -239,9 +240,10 @@ try {
     }
     $sdk = & $dotnetPath --version
     if ($LASTEXITCODE -ne 0) { throw 'SDK surumu okunamadi.' }
-    $targetOutput = & $dotnetPath msbuild $appProject -nologo -getProperty:RuntimeFrameworkVersion
+    $targetOutput = & $dotnetPath msbuild $appProject -nologo -getProperty:RuntimeFrameworkVersion,NetCoreTargetingPackRoot
     if ($LASTEXITCODE -ne 0) { throw 'Runtime target evaluation failed.' }
-    $target = ($targetOutput -join "`n").Trim()
+    $sdkProperties = ($targetOutput -join "`n" | ConvertFrom-Json).Properties
+    $target = $sdkProperties.RuntimeFrameworkVersion
     if ($target -notmatch '^10\.0\.\d+$') { throw 'An explicit .NET 10 runtime patch is required in the product project.' }
     Assert-NoticeTarget (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.md') $target
     Write-Host "SDK $sdk; runtime target $target"
@@ -255,8 +257,17 @@ try {
         $appAssets = Join-Path $runRoot 'artifacts-app\obj\KlasorGecis\project.assets.json'
         $testAssets = Join-Path $runRoot 'artifacts-tests\obj\KlasorGecis.Tests\project.assets.json'
     }
+    # An SDK-installed app host is omitted from downloadDependencies and may lack
+    # the NuGet package notices. Resolve packs through NuGet for both publishes.
+    $unusedPackRoot = Join-Path $runRoot ('nuget-packs-only-' + [Guid]::NewGuid().ToString('N'))
+    $packProperties = @(
+        "-p:RuntimeFrameworkVersion=$target"
+        "-p:NetCoreTargetingPackRoot=$unusedPackRoot"
+        # NuGet still needs the SDK's reference-pack metadata to prune packages during restore.
+        "-p:PrunePackageTargetingPackRoots=$($sdkProperties.NetCoreTargetingPackRoot)"
+    )
     & $dotnetPath publish $appProject -c Release -r win-x64 --self-contained true `
-        "-p:RuntimeFrameworkVersion=$target" -p:PublishSingleFile=true `
+        @packProperties -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
         @appArtifacts -o $publishDirectory -clp:Summary *> (Join-Path $runRoot 'app-publish.log')
     $steps.appPublish = $LASTEXITCODE
@@ -268,7 +279,7 @@ try {
     Assert-PackNotices $appAssets $target (Join-Path $PSScriptRoot 'licenses')
 
     & $dotnetPath publish $testsProject -c Release -r win-x64 --self-contained true `
-        "-p:RuntimeFrameworkVersion=$target" -p:PublishSingleFile=false `
+        @packProperties -p:PublishSingleFile=false `
         @testArtifacts -o $testsDirectory -clp:Summary *> (Join-Path $runRoot 'tests-publish.log')
     $steps.testPublish = $LASTEXITCODE
     if ($steps.testPublish -ne 0) { throw "SC test publish failed: $($steps.testPublish); see tests-publish.log" }
@@ -279,6 +290,7 @@ try {
     }
     Assert-BundleRuntime $testMetadata $target
     Assert-PackNotices $testAssets $target (Join-Path $PSScriptRoot 'licenses')
+    Write-Host ('Verified application and test runtime/host packs and notices: ' + (($appPacks.Keys | Sort-Object | ForEach-Object { "$_ $($appPacks[$_])" }) -join '; '))
 
     & (Join-Path $PSScriptRoot 'tests\ChecksumTests.ps1') *> (Join-Path $runRoot 'checksum-tests.log')
     $steps.checksums = $LASTEXITCODE

@@ -16,19 +16,24 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.300'
+          global-json-file: global.json
       - name: Build, test and publish portable files
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/klasor-gecis-nuget
+          NUGET_HTTP_CACHE_PATH: ${{ runner.temp }}/klasor-gecis-nuget-http
         run: ./build.ps1
       - name: Verify package checksums
         run: ./build.ps1 -VerifyChecksums
       - name: Windows PowerShell 5.1 checksum regressions
         shell: powershell
-        run: ./tests/ChecksumTests.ps1
+        run: |
+          ./build.ps1 -VerifyChecksums
+          ./tests/ChecksumTests.ps1
       - name: Store portable files with license notices
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
