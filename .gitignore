@@ -37,6 +37,10 @@
 !/docs/
 !/docs/images/
 !/docs/images/settings.png
+!/docs/images/demo-en.gif
+!/docs/images/demo-tr.gif
+!/docs/images/social-preview.png
+!/docs/TECHNICAL.md
 
 # Generated outputs and credentials remain excluded even in source directories.
 **/bin/
