@@ -41,7 +41,9 @@ internal sealed record DialogTarget(nint Handle, uint ProcessId, uint ThreadId, 
         if (requireForeground && Native.GetForegroundWindow() != Handle) return false;
         var thread = Native.GetWindowThreadProcessId(Handle, out var pid);
         return thread == ThreadId && pid == ProcessId && Native.ProcessCreation(pid) == ProcessCreated &&
-               Native.IsChild(Handle, AddressRoot) && Native.Class(AddressRoot) == "Address Band Root";
+               Native.IsChild(Handle, AddressRoot) && Native.Class(AddressRoot) == "Address Band Root" &&
+               // A dialog may recreate its filename control; a stale handle must be detected again.
+               (FilenameEdit == 0 || Native.IsChild(Handle, FilenameEdit));
     }
 
     internal bool IsAddressEdit(nint h) => h != 0 && h != FilenameEdit && Native.IsChild(AddressRoot, h) &&

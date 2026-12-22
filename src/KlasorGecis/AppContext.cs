@@ -22,7 +22,8 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
     private readonly RefreshPolicy _refreshPolicy = new();
     private AutoSwitchIntent? _pendingAuto;
     private AutoSwitchIntent? _activeAuto;
-    private bool _foregroundHookAvailable;
+    private bool _foregroundHookAvailable, _foregroundWasExplorer;
+    private int _incompleteScans;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 250 };
     private readonly HotkeyWindow _messages;
     private readonly ShortcutRegistration _shortcut;
@@ -295,11 +296,9 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
         if (changed)
         {
             _lastForeground = foreground;
-            if (Native.Class(foreground) is "CabinetWClass" or "ExploreWClass")
-            {
-                _refreshPolicy.Invalidate();
-                _recency[foreground] = (++_sequence, Environment.TickCount64);
-            }
+            _refreshPolicy.ForegroundChanged(_foregroundWasExplorer, active);
+            _foregroundWasExplorer = active;
+            if (active) _recency[foreground] = (++_sequence, Environment.TickCount64);
             if (_busy && foreground != _target?.Handle) _navigation?.Cancel();
         }
         if (!_enabled) { HideBar(); return; }
@@ -356,11 +355,23 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
     {
         if (_refreshing || _disposed) return;
         _refreshing = true; _refreshPolicy.Started(_autoClock.ElapsedMilliseconds);
-        bool success = false;
+        bool success = false, tolerated = false;
         try
         {
             var folders = await _source.GetFoldersAsync(_lifetime.Token);
-            if (!_disposed) { _folders = folders; _sourceError = null; success = true; }
+            if (!_disposed) { _folders = folders; _sourceError = null; _incompleteScans = 0; success = true; }
+        }
+        catch (ExplorerScanIncompleteException)
+        {
+            // Transient while a window closes or navigates. The earlier folders stay usable:
+            // closed windows are filtered by liveness and every navigation rereads the source.
+            if (!_disposed && ++_incompleteScans < 3) tolerated = true;
+            else if (!_disposed)
+            {
+                _folders = [];
+                _sourceError = Localizer.T("Explorer klasörleri okunamadı. Klasör Geçiş'i yeniden başlatın.");
+                if (_incompleteScans == 3) Diagnostics.Write("source-read", "repeated incomplete scans");
+            }
         }
         catch (OperationCanceledException) { if (!_disposed) _folders = []; }
         catch (TimeoutException)
@@ -380,7 +391,12 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
             }
             Diagnostics.Write("source-read", e.GetType().Name);
         }
-        finally { _refreshPolicy.Completed(active, success); _refreshing = false; if (!_disposed) QueueUpdate(); }
+        finally
+        {
+            _refreshPolicy.Completed(active, success || tolerated);
+            if (tolerated) _refreshPolicy.Invalidate();
+            _refreshing = false; if (!_disposed) QueueUpdate();
+        }
     }
 
     private void PositionBar()
@@ -510,7 +526,8 @@ internal sealed class FolderAppContext : ApplicationContext, IAppSettings
             }
             if (autoIntent is not null && string.Equals(target.CurrentFolder(), destination, StringComparison.OrdinalIgnoreCase)) return;
             var result = await DialogNavigator.NavigateAsync(target, destination, _navigation.Token,
-                allowPointerMotion: autoIntent is null);
+                allowPointerMotion: autoIntent is null,
+                releaseKey: requested is null && autoIntent is null ? _shortcut.Binding.Key : 0);
             Diagnostics.Write("navigation", result.Code + "; trigger=" + (autoIntent is not null ? "automatic" : requested?.Origin.ToString() ?? "manual") +
                 "; filenamePreserved=" + result.FilenamePreserved + "; filterPreserved=" + result.FilterPreserved);
             if (!_disposed) _bar.SetStatus(result.Success && result.Interaction != InteractionRestore.Skipped ? null : result.Message,

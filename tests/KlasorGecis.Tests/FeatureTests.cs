@@ -220,6 +220,34 @@ internal static class FeatureTests
             return registration.Apply(candidate, path) is null && registration.Active && registration.Binding == candidate &&
                 ShortcutSettings.Load(path, out _) == candidate && probe.Register();
         })));
+        check("one incomplete Explorer scan is reread without a restart warning", () => InSta(() => WithSettings(path =>
+        {
+            using var source = new IncompleteSource(failures: 1);
+            using var context = new FolderAppContext(path, source);
+            var sourceMenu = (ToolStripMenuItem)typeof(FolderAppContext).GetField("_sourceMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(context)!;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 1500 && (source.Reads < 2 || watch.ElapsedMilliseconds < 400))
+            {
+                Application.DoEvents();
+                if (sourceMenu.Text?.Contains("okunamadı", StringComparison.Ordinal) == true) return false;
+                Thread.Sleep(10);
+            }
+            return source.Reads >= 2;
+        })));
+        check("repeated incomplete Explorer scans are still reported in the tray", () => InSta(() => WithSettings(path =>
+        {
+            using var source = new IncompleteSource(failures: int.MaxValue);
+            using var context = new FolderAppContext(path, source);
+            var sourceMenu = (ToolStripMenuItem)typeof(FolderAppContext).GetField("_sourceMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(context)!;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            do
+            {
+                Application.DoEvents();
+                if (sourceMenu.Text?.Contains("okunamadı", StringComparison.Ordinal) == true) return source.Reads >= 3;
+                Thread.Sleep(10);
+            } while (watch.ElapsedMilliseconds < 3000);
+            return false;
+        })));
         check("Explorer reader failure is shown in tray instead of empty-folder status", () => InSta(() => WithSettings(path =>
         {
             using var context = new FolderAppContext(path);
@@ -260,6 +288,16 @@ internal static class FeatureTests
         internal void Event(uint ev, nint handle, int objectId = 0, int childId = 0, uint time = 0) =>
             typeof(FolderAppContext).GetMethod("OnWindowEvent", Fields)!.Invoke(context,
                 new object[] { (nint)0, ev, handle, objectId, childId, (uint)7, time });
+    }
+
+    private sealed class IncompleteSource(int failures) : IExplorerSource
+    {
+        internal int Reads;
+        public Task<IReadOnlyList<FolderLocation>> GetFoldersAsync(CancellationToken token) => ++Reads <= failures
+            ? Task.FromException<IReadOnlyList<FolderLocation>>(new ExplorerScanIncompleteException("Sentetik eksik tarama"))
+            : Task.FromResult<IReadOnlyList<FolderLocation>>([]);
+        public Task<IReadOnlyList<FolderLocation>> GetFreshFoldersAsync(CancellationToken token) => GetFoldersAsync(token);
+        public void Dispose() { }
     }
 
     private sealed class CountingEmptySource : IExplorerSource

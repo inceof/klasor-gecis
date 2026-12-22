@@ -27,6 +27,8 @@ internal sealed class ShortcutDialog : Form
         {
             if (e.KeyCode is Keys.Tab or Keys.Escape) return;
             e.SuppressKeyPress = true;
+            // A modifier on its own starts a combination; it is not a rejected shortcut.
+            if (e.KeyCode is Keys.ControlKey or Keys.Menu or Keys.ShiftKey or Keys.LWin or Keys.RWin) return;
             if (ShortcutBinding.FromKeys(e.KeyData) is { } candidate)
             {
                 chosen = candidate; entry.Text = chosen.DisplayText; status.ForeColor = AppTheme.Muted; status.Text = Localizer.T("Kaydet ile uygulayın.");

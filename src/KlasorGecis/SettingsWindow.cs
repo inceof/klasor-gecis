@@ -108,7 +108,7 @@ internal sealed class SettingsWindow : Form
         {
             Add(SwitchRow("history", Localizer.T("Son klasörleri hatırla"), Localizer.T("Yalnız başarılı geçişlerin klasörü ve ilgili uygulama kaydedilir. En fazla 20 kayıt tutulur."), actions.SetHistory));
             Add(Description(Localizer.T("Dosya adları ve yazdığınız metinler geçmişe eklenmez. Bu seçenek başlangıçta kapalıdır."), 12));
-            clearHistory = Button("Temizle", "ClearHistory", () => Apply(actions.ClearHistory())); clearHistory.ForeColor = AppTheme.Danger;
+            clearHistory = Button(Localizer.T("Temizle"), "ClearHistory", () => Apply(actions.ClearHistory())); clearHistory.ForeColor = AppTheme.Danger;
             var row = Row(Localizer.T("Geçmişi temizle"), "", clearHistory);
             recentCount = row.Controls.Find("RowDescription", true).OfType<Label>().Single(); Add(row);
             Add(Description(Localizer.T("Geçmişi kapatmak yeni kaydı durdurur. Önceki kayıtlar yalnız siz temizlerseniz silinir."), 0));

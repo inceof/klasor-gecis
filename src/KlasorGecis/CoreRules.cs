@@ -27,6 +27,9 @@ internal static class CoreRules
         try
         {
             var normalized = Path.GetFullPath(candidate);
+            // A legacy DOS device name such as C:\NUL normalizes into the device namespace.
+            if (normalized.StartsWith(@"\\.\", StringComparison.Ordinal) ||
+                normalized.StartsWith(@"\\?\", StringComparison.Ordinal)) return false;
             var root = Path.GetPathRoot(normalized)!;
             path = normalized.TrimEnd('\\', '/');
             if (path.Length < root.Length) path = root;

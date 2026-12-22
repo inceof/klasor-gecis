@@ -9,7 +9,7 @@ internal sealed record NavigationResult(bool Success, string Code, string Messag
 internal static class DialogNavigator
 {
     internal static async Task<NavigationResult> NavigateAsync(DialogTarget target, string folder, CancellationToken token,
-        bool allowPointerMotion = true)
+        bool allowPointerMotion = true, uint releaseKey = 0)
     {
         if (token.IsCancellationRequested) return Fail("cancelled", Localizer.T("Geçiş iptal edildi."));
         if (!CoreRules.TryNormalizePath(folder, out var path))
@@ -27,8 +27,9 @@ internal static class DialogNavigator
         var interaction = DialogInteraction.TryCapture(target, filename);
         try
         {
-            // Ctrl+G is received on key-down. Wait for the person's modifiers to be released.
-            if (!await WaitUntil(() => Native.ModifiersReleased(), target, 1200, token))
+            // Ctrl+G is received on key-down. Wait for the person's modifiers and the shortcut's
+            // own key: its later key-up would otherwise be counted as a new interaction.
+            if (!await WaitUntil(() => Native.ModifiersReleased() && Native.KeyReleased(releaseKey), target, 1200, token))
                 return Fail("modifier-held", Localizer.T("Kısayol tuşlarını bırakıp tekrar deneyin."));
             token.ThrowIfCancellationRequested();
             if (!target.IsCurrent()) return Fail("target-changed", Localizer.T("Dosya penceresi artık etkin değil."));

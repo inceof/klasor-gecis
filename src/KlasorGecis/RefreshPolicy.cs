@@ -10,6 +10,10 @@ internal sealed class RefreshPolicy
 
     internal void Invalidate() { _invalidated = true; _idleSuccesses = 0; }
 
+    // The last periodic scan can predate a folder change made just before Explorer
+    // was left; without this the row would show that older folder for the idle interval.
+    internal void ForegroundChanged(bool wasExplorer, bool isExplorer) { if (wasExplorer || isExplorer) Invalidate(); }
+
     internal bool ShouldRefresh(long elapsedMs, bool active, bool inFlight)
     {
         if (inFlight) return false;

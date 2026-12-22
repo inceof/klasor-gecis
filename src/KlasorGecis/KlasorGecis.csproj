@@ -9,7 +9,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>KlasorGecis</AssemblyName>
     <RootNamespace>KlasorGecis</RootNamespace>
-    <Version>0.5.2</Version>
+    <Version>0.5.3</Version>
     <Description>Açık Explorer klasörüne dosya penceresinden geçiş</Description>
     <PublishTrimmed>false</PublishTrimmed>
     <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>

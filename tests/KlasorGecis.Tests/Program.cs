@@ -47,7 +47,7 @@ Check("file URI is decoded exactly once", () => Normalizes("file:///D:/%C4%B0%C5
 Check("drive root stays absolute", () => Normalizes(@"C:\", @"C:\"));
 Check("UNC share survives", () => Normalizes(@"\\server\share\Folder", @"\\server\share\Folder"));
 Check("UNC file URI retains server", () => Normalizes("file://server/share/Two%20Words", @"\\server\share\Two Words"));
-foreach (var bad in new string?[] { null, "", "shell:Downloads", "::{GUID}", "https://example.com/folder", "relative", @"C:relative", @"\rooted", @"\\.\pipe\x", @"\\?\GLOBALROOT\Device", @"\\server", "D:\\bad\npath" })
+foreach (var bad in new string?[] { null, "", "shell:Downloads", "::{GUID}", "https://example.com/folder", "relative", @"C:relative", @"\rooted", @"\\.\pipe\x", @"\\?\GLOBALROOT\Device", @"\\server", "D:\\bad\npath", @"C:\NUL", @"D:\Klasör\..\NUL" })
 {
     var input = bad;
     Check($"reject unsupported path {input}", () => !CoreRules.TryNormalizePath(input, out _));

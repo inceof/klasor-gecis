@@ -130,6 +130,36 @@ internal static class NativeUiTests
             return menu.LayoutCount <= 8 && previous.All(i => i.IsDisposed) &&
                 menu.Items.Cast<ToolStripItem>().Count(i => i.Available && i.Tag is FolderRequest) == 80;
         })));
+        check("history clear button follows the application language", () => InSta(() => PreferencesTests.WithFile(path =>
+        {
+            string previous = Localizer.Current;
+            try
+            {
+                // The context applies the stored profile language when it starts.
+                using var context = new FolderAppContext(Path.Combine(Path.GetDirectoryName(path)!, "shortcut.json"), new EmptySource());
+                if (context.SetLanguage("en") is not null) return false;
+                using var window = new SettingsWindow(context);
+                window.SelectPage("privacy");
+                return window.Controls.Find("ClearHistory", true).Single().Text == "Clear";
+            }
+            finally { Localizer.SetCurrent(previous); }
+        })));
+        check("pressing only a modifier in the shortcut dialog is not reported as an invalid shortcut", () => InSta(() =>
+        {
+            using var dialog = new ShortcutDialog(ShortcutBinding.Default, _ => null);
+            var entry = (TextBox)dialog.Controls.Find("ShortcutEntry", true).Single();
+            var keyDown = typeof(Control).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            bool Rejected() => dialog.Controls.OfType<Label>().Any(label => label.ForeColor == AppTheme.Danger);
+            foreach (var modifier in new[] { Keys.ControlKey | Keys.Control, Keys.Menu | Keys.Alt, Keys.ShiftKey | Keys.Shift, Keys.Control | Keys.Shift | Keys.ShiftKey })
+            {
+                keyDown.Invoke(entry, [new KeyEventArgs(modifier)]);
+                if (Rejected() || entry.Text != ShortcutBinding.Default.DisplayText) return false;
+            }
+            keyDown.Invoke(entry, [new KeyEventArgs(Keys.G)]);
+            if (!Rejected()) return false;
+            keyDown.Invoke(entry, [new KeyEventArgs(Keys.Control | Keys.Shift | Keys.K)]);
+            return !Rejected() && entry.Text == "Ctrl+Shift+K";
+        }));
         check("settings write failure retains the stored value and switch while showing the error", () => InSta(() => PreferencesTests.WithFile(path =>
         {
             using var context = new FolderAppContext(Path.Combine(Path.GetDirectoryName(path)!, "shortcut.json"), new EmptySource());

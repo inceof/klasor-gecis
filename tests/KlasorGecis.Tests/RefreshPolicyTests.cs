@@ -28,6 +28,16 @@ internal static class RefreshPolicyTests
             policy.Started(2); policy.Completed(false, true);
             return !policy.ShouldRefresh(3, false, false);
         });
+        check("leaving Explorer refreshes the source instead of waiting for the idle interval", () =>
+        {
+            var policy = new RefreshPolicy(); policy.Started(0); policy.Completed(true, true);
+            if (policy.ShouldRefresh(100, false, false)) return false;
+            policy.ForegroundChanged(wasExplorer: true, isExplorer: false);
+            if (!policy.ShouldRefresh(100, false, false)) return false;
+            policy.Started(100); policy.Completed(false, true);
+            policy.ForegroundChanged(wasExplorer: false, isExplorer: false);
+            return !policy.ShouldRefresh(200, false, false);
+        });
         check("source errors have bounded backoff and foreground interrupts the wait", () =>
         {
             var policy = new RefreshPolicy(); long time = 0;

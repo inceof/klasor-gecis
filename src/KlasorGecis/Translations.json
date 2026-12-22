@@ -1214,5 +1214,13 @@
     "es": "Quitar {0} de favoritas",
     "ar": "إزالة {0} من المفضلة",
     "tr": "{0} klasörünü favoriden kaldır"
+  },
+  "Temizle": {
+    "en": "Clear",
+    "zh-CN": "清除",
+    "hi": "साफ़ करें",
+    "es": "Borrar",
+    "ar": "مسح",
+    "tr": "Temizle"
   }
 }

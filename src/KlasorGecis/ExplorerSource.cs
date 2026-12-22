@@ -191,6 +191,21 @@ internal sealed class ExplorerSource : IExplorerSource
 
     private IReadOnlyList<FolderLocation> ReadFolders()
     {
+        // A window that is closing or navigating can fail for a single enumeration.
+        // Read once more before reporting that nothing could be read.
+        for (int attempt = 0; ; attempt++)
+        {
+            var folders = ReadFoldersOnce(out bool incomplete);
+            if (!incomplete) return folders;
+            if (attempt == 1 || disposed)
+                throw new ExplorerScanIncompleteException(Localizer.T("Explorer klasörlerine erişilemedi."));
+            Thread.Sleep(80);
+        }
+    }
+
+    private IReadOnlyList<FolderLocation> ReadFoldersOnce(out bool incomplete)
+    {
+        incomplete = false;
         var elapsed = Stopwatch.StartNew();
         object? shell = null, windows = null;
         try
@@ -252,8 +267,7 @@ internal sealed class ExplorerSource : IExplorerSource
                     && MatchesView(hwnd, pid, candidate.ViewWindow, marker))
                     result.Add(candidate.Location);
             }
-            if (result.Count == 0 && failedItems != 0)
-                throw new InvalidOperationException(Localizer.T("Explorer klasörlerine erişilemedi."));
+            incomplete = result.Count == 0 && failedItems != 0;
             return result.ToArray();
         }
         finally
@@ -487,6 +501,9 @@ internal sealed class ExplorerSource : IExplorerSource
             uint flags, StringBuilder name, ref uint size);
     }
 }
+
+/// <summary>Every readable item failed in one scan; usually a window closing or navigating.</summary>
+internal sealed class ExplorerScanIncompleteException(string message) : InvalidOperationException(message);
 
 internal readonly record struct ExplorerStatistics(long ScanCount, double ScanMilliseconds,
     int MaximumConcurrentScans, int WorkerCount);

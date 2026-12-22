@@ -130,6 +130,7 @@ internal static class Native
         return GetGUIThreadInfo(thread, ref info) ? info.Focus : 0;
     }
     internal static bool ModifiersReleased() => new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.All(k => (GetAsyncKeyState(k) & 0x8000) == 0);
+    internal static bool KeyReleased(uint key) => key == 0 || (GetAsyncKeyState((int)key) & 0x8000) == 0;
     internal static uint? LastInputTick()
     {
         var info = new LASTINPUTINFO { Size = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
