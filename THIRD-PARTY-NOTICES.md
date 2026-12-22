@@ -13,8 +13,8 @@ Upstream: https://github.com/dotnet/runtime/tree/v10.0.15,
 https://github.com/dotnet/winforms/tree/v10.0.15,
 https://github.com/dotnet/wpf/tree/v10.0.15.
 
-This describes the current source build target. The published v0.5.0 downloads
-still contain runtime 10.0.8; changing this file does not update those binaries.
+This describes the current source build target and the v0.5.4 downloads. The
+older v0.5.0 downloads contain runtime 10.0.8.
 
 The installer is built using Inno Setup 6.7.3. Its license and translator
 credits are distributed in licenses/installer/ and, in the source package,
@@ -24,6 +24,6 @@ Türkçe: Uygulama MIT lisanslıdır. Paket içindeki .NET bileşenlerinin özg�
 lisans ve bildirimleri licenses klasöründedir. Inno Setup ve çevirmen kredileri
 de korunur. Tek EXE kopyalamak yerine taşınabilir ZIP'in tüm içeriğini saklayın.
 
-The application icon was created for this project with Codex assistance,
-as confirmed by the project owner. This records its provenance; it does not
+The application icon was drawn for this project with Claude assistance and
+chosen by the project owner. This records its provenance; it does not
 assert exclusive copyright in AI-generated artwork.

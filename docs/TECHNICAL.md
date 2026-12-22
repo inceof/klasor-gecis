@@ -13,7 +13,7 @@ The installer language and saved application language are independent. Choose th
 ### Build and validation
 To build on Windows, install .NET SDK 10.0.300 and run `./build.ps1` in PowerShell.
 The current source targets .NET runtime **10.0.15** independently of that SDK.
-The already published v0.5.0 downloads still contain runtime **10.0.8**.
+The v0.5.4 downloads contain the same runtime; the older v0.5.0 downloads contain **10.0.8**.
 To validate a new local candidate without overwriting release files, use a new
 absolute direct child of the project's existing `verification` directory:
 
@@ -31,13 +31,14 @@ requires Inno Setup 6; compile `installer/KlasorGecis.iss` after building the EX
 
 Custom file pickers, elevated targets, real network shares and mixed-DPI setups
 may behave differently. Controlled Windows Sandbox install/reinstall/uninstall
-and 0.4.0-to-0.5.0 upgrade checks passed. The final notice-only setup rebuild
+and 0.4.0-to-0.5.0 upgrade checks passed; an upgrade from the published 0.5.0
+setup to 0.5.4 passed as well. The final notice-only 0.5.0 setup rebuild
 was checked by extracting and matching its files. Visual installer, physical
 device/accessibility and native-speaker translation review remain unvalidated. See the Turkish development
 instructions below for test commands. Source code is [MIT licensed](../LICENSE);
 third-party installer translation credits remain in `installer/Languages`.
 
-### Separate profile and startup (current source)
+### Separate profile and startup
 
 ```powershell
 & .\release\win-x64\KlasorGecis.exe --profile-dir 'D:\Özel Profil\Klasör Geçiş'
@@ -47,15 +48,15 @@ The absolute directory holds preferences and local diagnostics. An unwritable
 profile is rejected without switching to another directory or moving existing data.
 Only one instance runs per user session, even with separate profiles.
 
-In the current source, **Start with Windows** preserves this explicit profile;
+**Start with Windows** preserves this explicit profile;
 the default profile keeps the EXE-only command. Startup remains off by default
 and does not bypass UAC. There is one per-user startup value: enabling it from
 another profile replaces that value. Disabling preserves entries belonging to
 another EXE or profile. Uninstall source recognizes only this installation's
 EXE with its valid optional profile argument.
 
-This source fix has not been distributed. The published v0.5.0 downloads still
-save only the EXE path for startup and do not preserve an explicit profile there.
+This applies from v0.5.4 on. The older v0.5.0 downloads save only the EXE path
+for startup and do not preserve an explicit profile there.
 
 ### Privacy and local data
 
@@ -84,8 +85,7 @@ Windows x64 ve **.NET SDK 10.0.300** gerekir (`global.json`). Proje klasöründe
 ```
 
 Güncel kaynak runtime hedefi **10.0.15**, derleme SDK'sı **10.0.300**'dür.
-Yayımlanmış v0.5.0 indirmeleri hâlâ runtime **10.0.8** içerir. Kaynak değişikliği
-o indirmeleri güncellemez. Release dosyalarını koruyarak yerel aday üretmek için:
+v0.5.4 indirmeleri aynı runtime'ı, eski v0.5.0 indirmeleri **10.0.8** sürümünü içerir. Release dosyalarını koruyarak yerel aday üretmek için:
 
 ```powershell
 .\build.ps1 -CandidateRoot "$PWD\verification\K3-runtime-build-10.0.15 Example"

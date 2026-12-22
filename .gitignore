@@ -10,6 +10,7 @@
 !/licenses/NOTICES-dotnet-winforms.txt
 !/licenses/NOTICES-dotnet-wpf.txt
 !/README.md
+!/README.tr.md
 !/build.ps1
 !/global.json
 !/.github/
@@ -36,9 +37,10 @@
 !/installer/Languages/LICENSE-InnoSetup.txt
 !/docs/
 !/docs/images/
-!/docs/images/settings.png
 !/docs/images/demo-en.gif
 !/docs/images/demo-tr.gif
+!/docs/images/menu-en.png
+!/docs/images/menu-tr.png
 !/docs/images/social-preview.png
 !/docs/TECHNICAL.md
 
